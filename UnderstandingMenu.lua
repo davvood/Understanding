@@ -21,6 +21,10 @@ local HttpService     = game:GetService("HttpService")
 local GuiService      = game:GetService("GuiService")
 local Stats           = game:GetService("Stats")
 local VoiceChatService = game:GetService("VoiceChatService")
+local VoiceChatInternal = nil
+pcall(function()
+    VoiceChatInternal = game:GetService("VoiceChatInternal")
+end)
 
 local lp  = Players.LocalPlayer
 local cam = workspace.CurrentCamera
@@ -40,7 +44,8 @@ local autoRejoinConn     = nil
 local autoRejoinEnabled  = false
 local rejoinLock         = false
 local lastRejoinAttempt  = 0
-local voiceCountdownUntil = nil -- os.clock() when 5m voice countdown ends
+local voiceCountdownUntil = nil -- os.clock() when voice lockout countdown ends
+local VOICE_DC_COUNTDOWN_SEC = 330 -- ~5.5 min; moderation / typical voice ban window
 local function getChar()  return lp.Character end
 local function getRoot()  return lp.Character and lp.Character:FindFirstChild("HumanoidRootPart") end
 local function getHuman() return lp.Character and lp.Character:FindFirstChildOfClass("Humanoid") end
@@ -1617,17 +1622,41 @@ do
         setMiscVisibility()
     end)
 
+    local function isVoiceSessionState(st)
+        return st == Enum.VoiceChatState.Joining
+            or st == Enum.VoiceChatState.JoiningRetry
+            or st == Enum.VoiceChatState.Joined
+    end
+    local function isVoiceDisconnectedState(st)
+        return st == Enum.VoiceChatState.Ended
+            or st == Enum.VoiceChatState.Failed
+            or st == Enum.VoiceChatState.Leaving
+    end
+    local function onVoiceStateChanged(oldState, newState)
+        if newState == Enum.VoiceChatState.Joined then
+            voiceCountdownUntil = nil
+            return
+        end
+        if isVoiceSessionState(oldState) and isVoiceDisconnectedState(newState) then
+            voiceCountdownUntil = os.clock() + VOICE_DC_COUNTDOWN_SEC
+        end
+    end
+
     pcall(function()
-        gc(VoiceChatService.StateChanged:Connect(function(oldState, newState)
-            if newState == Enum.VoiceChatState.Joined then
-                voiceCountdownUntil = nil
-                return
-            end
-            if oldState == Enum.VoiceChatState.Joined
-                and (newState == Enum.VoiceChatState.Ended or newState == Enum.VoiceChatState.Failed or newState == Enum.VoiceChatState.Leaving) then
-                voiceCountdownUntil = os.clock() + 300
-            end
-        end))
+        gc(VoiceChatService.StateChanged:Connect(onVoiceStateChanged))
+    end)
+    pcall(function()
+        if VoiceChatInternal and VoiceChatInternal.StateChanged then
+            gc(VoiceChatInternal.StateChanged:Connect(onVoiceStateChanged))
+        end
+    end)
+    -- Voice moderation bans often fire here instead of a clean Joined→Failed transition
+    pcall(function()
+        if VoiceChatInternal and VoiceChatInternal.LocalPlayerModerated then
+            gc(VoiceChatInternal.LocalPlayerModerated:Connect(function()
+                voiceCountdownUntil = os.clock() + VOICE_DC_COUNTDOWN_SEC
+            end))
+        end
     end)
 
     gc(RunService.RenderStepped:Connect(function()
