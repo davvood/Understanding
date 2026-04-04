@@ -45,7 +45,7 @@ local autoRejoinEnabled  = false
 local rejoinLock         = false
 local lastRejoinAttempt  = 0
 local voiceCountdownUntil = nil -- os.clock() when voice lockout countdown ends
-local VOICE_DC_COUNTDOWN_SEC = 330 -- ~5.5 min; moderation / typical voice ban window
+local VOICE_DC_COUNTDOWN_SEC = 360 -- ~6 min; moderation / typical voice ban window
 local function getChar()  return lp.Character end
 local function getRoot()  return lp.Character and lp.Character:FindFirstChild("HumanoidRootPart") end
 local function getHuman() return lp.Character and lp.Character:FindFirstChildOfClass("Humanoid") end
